@@ -34,8 +34,7 @@ const useCases = {
   registerBot: new RegisterBotUseCase(botRepo, telegramAdapter),
 };
 
-const mcpServer = createMcpServer(useCases);
-startHttpServer(mcpServer, PORT);
+startHttpServer(() => createMcpServer(useCases), PORT);
 
 process.on("SIGTERM", () => {
   telegramAdapter.stopAll();

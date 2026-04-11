@@ -2,14 +2,15 @@ import express from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 
-export function startHttpServer(server: McpServer, port: number): void {
+export function startHttpServer(serverFactory: () => McpServer, port: number): void {
   const app = express();
   app.use(express.json());
 
   const transports = new Map<string, SSEServerTransport>();
 
-  // Client opens SSE connection here
+  // Client opens SSE connection here — each connection gets its own McpServer instance
   app.get("/mcp", async (req, res) => {
+    const server = serverFactory();
     const transport = new SSEServerTransport("/mcp", res);
     transports.set(transport.sessionId, transport);
     res.on("close", () => transports.delete(transport.sessionId));
