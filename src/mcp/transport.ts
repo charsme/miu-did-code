@@ -4,7 +4,8 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 
 export function startHttpServer(serverFactory: () => McpServer, port: number): void {
   const app = express();
-  app.use(express.json());
+  // Do NOT add express.json() here — SSEServerTransport.handlePostMessage reads
+  // the raw request body stream itself. Pre-parsing it would make the stream unreadable.
 
   const transports = new Map<string, SSEServerTransport>();
 
