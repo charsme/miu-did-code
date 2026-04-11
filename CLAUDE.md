@@ -45,11 +45,11 @@ PORT                 # HTTP listen port (default 3000)
 
 ```
 Claude Code (MCP client)
-      ↓  SSE /mcp
-  Nginx (miu.chars.me, Cloudflare SSL termination)
+      ↓  Bearer token
+  Traefik (miu.chars.me, ForwardAuth → miu-oauth)
       ↓
   MIU server :3000  (Node.js / TypeScript)
-      ├─ OAuth 2.0 middleware  (validates Bearer token)
+      ├─ MCP SSE transport     (/mcp)
       ├─ MCP tool handlers     (notify, request_approval, ask_input, ...)
       └─ Telegram long-polling (node-telegram-bot-api)
               ↓
@@ -98,7 +98,7 @@ Reuse the OAuth 2.0 pattern from the mempalace-http-layer repo (`auth/main.py`).
 - `GET  /.well-known/oauth-authorization-server` — discovery metadata
 - `GET  /authorize` + `POST /authorize` — Authorization Code + PKCE for claude.ai MCP connector
 - `POST /oauth/token` — issue bearer token (supports `authorization_code` + `client_credentials`)
-- `GET  /oauth/verify` — token validation (used by Nginx `auth_request`)
+- `GET  /oauth/verify` — token validation (used by Traefik ForwardAuth)
 
 **Claude Code SSE transport does NOT auto-convert URL credentials to Basic Auth headers.** Always configure clients with an explicit `Authorization: Bearer <token>` header.
 
@@ -116,16 +116,16 @@ Reuse the OAuth 2.0 pattern from the mempalace-http-layer repo (`auth/main.py`).
 
 ## Deployment
 
-- EC2 (ap-southeast-1), systemd service, Nginx reverse proxy
-- Cloudflare DNS + SSL termination for `miu.chars.me`
-- Nginx `auth_request /oauth/verify` guards the `/mcp` route (mirrors Traefik ForwardAuth in mempalace-http-layer)
-- SQLite DB path and bot token storage location set via env vars
+- EC2 (ap-southeast-1), Docker Compose on `traefik-public` network
+- Traefik handles TLS (Let's Encrypt) and routes `miu.chars.me` traffic
+- Traefik ForwardAuth (`miu-forwardauth`) calls `miu-oauth:8080/oauth/verify` before routing to `/mcp`
+- SQLite DB path set via `SQLITE_DB_PATH` env var; data persisted in `./data` volume
 
 ## Key Decisions
 
 - **OAuth 2.0 over Basic Auth** — required for claude.ai MCP connector (uses Authorization Code + PKCE)
 - **Static bearer token (`OAUTH_STATIC_TOKEN`)** — seeded at startup, survives restarts; Claude Code uses this
-- **`auth_request` over inline Nginx auth** — lets the OAuth handler own all credential logic centrally; mirrors ForwardAuth pattern from mempalace
+- **Traefik ForwardAuth over inline auth** — `miu-oauth` container owns all credential logic; same pattern as mempalace-http-layer
 - **Long-polling over webhooks** — avoids needing a second public endpoint for Telegram to call back into
 - **SQLite over Postgres** — single EC2 instance, no replication needed; simpler ops
 - **Promise-based blocking** — `request_approval`/`ask_input` await a per-request Promise; the Telegram polling loop resolves it on reply. Timeout rejects after 5 minutes via `setTimeout`

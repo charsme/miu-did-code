@@ -1,0 +1,51 @@
+services:
+
+  miu-oauth:
+    build:
+      context: ./auth
+    container_name: miu-oauth
+    restart: unless-stopped
+    environment:
+      - OAUTH_CLIENT_ID=${OAUTH_CLIENT_ID}
+      - OAUTH_CLIENT_SECRET=${OAUTH_CLIENT_SECRET}
+      - OAUTH_STATIC_TOKEN=${OAUTH_STATIC_TOKEN:-}
+      - DOMAIN=${DOMAIN}
+    networks:
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.miu-oauth.rule=Host(`${DOMAIN}`) && (PathPrefix(`/oauth`) || Path(`/.well-known/oauth-authorization-server`) || Path(`/authorize`))"
+      - "traefik.http.routers.miu-oauth.entrypoints=websecure"
+      - "traefik.http.routers.miu-oauth.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.miu-oauth.priority=10"
+      - "traefik.http.services.miu-oauth.loadbalancer.server.port=8080"
+
+  miu:
+    build:
+      context: .
+    container_name: miu
+    restart: unless-stopped
+    environment:
+      - SQLITE_DB_PATH=/data/miu.db
+      - PORT=3000
+    volumes:
+      - ./data:/data
+    expose:
+      - "3000"
+    networks:
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.miu.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.miu.entrypoints=websecure"
+      - "traefik.http.routers.miu.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.miu.priority=1"
+      - "traefik.http.services.miu.loadbalancer.server.port=3000"
+      - "traefik.http.middlewares.miu-forwardauth.forwardauth.address=http://miu-oauth:8080/oauth/verify"
+      - "traefik.http.middlewares.miu-forwardauth.forwardauth.authRequestHeaders=Authorization"
+      - "traefik.http.middlewares.miu-forwardauth.forwardauth.authResponseHeaders=Authorization"
+      - "traefik.http.routers.miu.middlewares=miu-forwardauth"
+
+networks:
+  traefik-public:
+    external: true
