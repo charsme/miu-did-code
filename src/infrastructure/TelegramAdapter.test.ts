@@ -167,5 +167,23 @@ describe("TelegramAdapter", () => {
       adapter.stopAll();
       expect(mockBot.stopPolling).toHaveBeenCalled();
     });
+
+    it("rejects in-flight pending request when stopAll is called", async () => {
+      const { adapter } = makeAdapter();
+      adapter.startPolling("bot-1", "token-abc", jest.fn());
+
+      const promptPromise = adapter.sendPrompt("bot-1", "456", "Enter value:");
+      adapter.stopAll();
+
+      await expect(promptPromise).rejects.toThrow("Adapter stopped");
+    });
+  });
+
+  describe("startPolling duplicate guard", () => {
+    it("throws if startPolling is called twice for the same botId", () => {
+      const { adapter } = makeAdapter();
+      adapter.startPolling("bot-1", "token-abc", jest.fn());
+      expect(() => adapter.startPolling("bot-1", "token-abc", jest.fn())).toThrow("already registered");
+    });
   });
 });

@@ -27,6 +27,10 @@ export class TelegramAdapter implements ITelegramAdapter {
     token: string,
     onFirstMessage: (chatId: string) => void
   ): void {
+    if (this.bots.has(botId)) {
+      throw new Error(`Bot ${botId} is already registered`);
+    }
+
     const bot = this.createBot(token, { polling: true });
     const state: BotState = { bot, chatIdCaptured: false, pending: null };
     this.bots.set(botId, state);
@@ -41,19 +45,22 @@ export class TelegramAdapter implements ITelegramAdapter {
 
       if (
         state.pending?.type === "input" &&
-        state.pending.chatId === chatId
+        state.pending.chatId === chatId &&
+        msg.text !== undefined
       ) {
         const pending = state.pending;
         state.pending = null;
         clearTimeout(pending.timeoutHandle);
-        pending.resolve(msg.text ?? "");
+        pending.resolve(msg.text);
       }
     });
 
     bot.on("callback_query", (query: TelegramBot.CallbackQuery) => {
       if (!query.message) return;
       const chatId = String(query.message.chat.id);
-      bot.answerCallbackQuery(query.id);
+      bot.answerCallbackQuery(query.id).catch((err: Error) => {
+        console.error(`answerCallbackQuery failed for query ${query.id}:`, err.message);
+      });
 
       if (
         state.pending?.type === "approval" &&
@@ -109,9 +116,11 @@ export class TelegramAdapter implements ITelegramAdapter {
           },
         })
         .catch((err: Error) => {
-          clearTimeout(timeoutHandle);
-          state.pending = null;
-          reject(err);
+          if (state.pending) {
+            clearTimeout(timeoutHandle);
+            state.pending = null;
+            reject(err);
+          }
         });
     });
   }
@@ -138,15 +147,22 @@ export class TelegramAdapter implements ITelegramAdapter {
       };
 
       state.bot.sendMessage(chatId, prompt).catch((err: Error) => {
-        clearTimeout(timeoutHandle);
-        state.pending = null;
-        reject(err);
+        if (state.pending) {
+          clearTimeout(timeoutHandle);
+          state.pending = null;
+          reject(err);
+        }
       });
     });
   }
 
   stopAll(): void {
     for (const state of this.bots.values()) {
+      if (state.pending) {
+        clearTimeout(state.pending.timeoutHandle);
+        state.pending.reject(new Error("Adapter stopped"));
+        state.pending = null;
+      }
       state.bot.stopPolling();
     }
     this.bots.clear();
