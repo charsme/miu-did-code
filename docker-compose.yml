@@ -25,6 +25,8 @@ services:
       context: .
     container_name: miu
     restart: unless-stopped
+    userns_mode: "host"
+    user: "1000:1000"
     environment:
       - SQLITE_DB_PATH=/data/miu.db
       - PORT=3000
